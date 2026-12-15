@@ -18,7 +18,6 @@
 // is carried by the glyph and its colour, and by aria-label and title so
 // assistive technology and hover still explain what it does and what state it
 // is in.
-const INJECTION_FLAG = '__xwapButtonInjected';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // No background, no border and no filled shape: a state is only the colour of
@@ -935,16 +934,14 @@ function isExtensionContextValid() {
 }
 
 function injectButton(article) {
-  if (article[INJECTION_FLAG]) return;
-  article[INJECTION_FLAG] = true;
-
-  const bar = article.querySelector('div[role="group"]');
+  const bar = findPostActionBar(article);
   if (!bar) return;
 
   // Our actions live in our own row beneath X's icons, not inside X's action
   // bar: the page's flex layout can no longer squeeze them, and later actions
   // have somewhere obvious to go.
   const toolbar = toolbarFor(bar);
+  if (toolbar.children.length) return;
 
   // The actions run in reverse of the order they were added, so the row reads,
   // left to right: screenshot, Urdu, author-name, plain - ending at the right

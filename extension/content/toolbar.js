@@ -11,11 +11,34 @@
 // browser: this file has no DOM work of its own beyond building the row.
 const TOOLBAR_ATTR = 'data-xwap-toolbar';
 
+function findPostActionBar(article) {
+  // The new UI uses engagement markers; the legacy UI uses test IDs.
+  // Media controls also have role=group, so a group alone is not enough.
+  const actions = article.querySelectorAll(
+    '[data-engagement-action="reply"], [data-testid="reply"]');
+  let bar = null;
+  for (const action of actions) {
+    const group = action.closest('[role="group"]');
+    if (group && group.closest('article') === article) bar = group;
+  }
+  // A quoted card can precede the outer post's own engagement row.
+  return bar;
+}
+
 function toolbarFor(bar) {
   // One toolbar per action bar. A post can be re-scanned after X re-renders
   // part of it, and a second toolbar would double every button.
-  const existing = bar.parentElement && bar.parentElement.querySelector('[' + TOOLBAR_ATTR + ']');
-  if (existing) return existing;
+  const article = bar.closest('article');
+  const root = article || bar.parentElement || bar;
+  const existing = Array.from(root.querySelectorAll('[' + TOOLBAR_ATTR + ']'))
+    .find((row) => row.closest('article') === article);
+  if (existing) {
+    // Keep handlers and button state when X replaces or moves its action row.
+    if (bar.parentElement && bar.nextElementSibling !== existing) {
+      bar.insertAdjacentElement('afterend', existing);
+    }
+    return existing;
+  }
 
   const toolbar = document.createElement('div');
   toolbar.setAttribute(TOOLBAR_ATTR, '');
@@ -45,5 +68,5 @@ function toolbarFor(bar) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { toolbarFor, TOOLBAR_ATTR };
+  module.exports = { toolbarFor, findPostActionBar, TOOLBAR_ATTR };
 }
