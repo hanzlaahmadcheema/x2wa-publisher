@@ -34,12 +34,32 @@ function fakeEl(tag, attrs) {
     children: [],
     style: { props: {}, priorities: {}, setProperty(k, v, p) { el.style.props[k] = v; el.style.priorities[k] = p || ''; } },
     get parentElement() { return el.parent; },
+    get nextElementSibling() { return el.parent && el.parent.children[el.parent.children.indexOf(el) + 1]; },
+    matches(sel) {
+      if (sel === 'article') return el.tagName === 'ARTICLE';
+      const m = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel);
+      return !!m && el.getAttribute(m[1]) !== null && (m[2] === undefined || el.getAttribute(m[1]) === m[2]);
+    },
+    closest(sel) { return el.matches(sel) ? el : el.parent && el.parent.closest(sel); },
+    remove() {
+      if (el.parent) el.parent.children.splice(el.parent.children.indexOf(el), 1);
+      el.parent = null;
+    },
+    querySelectorAll(sel) {
+      const found = [];
+      for (const child of el.children) {
+        if (sel.split(',').some((s) => child.matches(s.trim()))) found.push(child);
+        found.push(...child.querySelectorAll(sel));
+      }
+      return found;
+    },
     getAttribute(name) { return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null; },
     setAttribute(name, value) { el.attrs[name] = String(value); },
     appendChild(child) { child.parent = el; el.children.push(child); return child; },
     insertAdjacentElement(position, node) {
       // Only 'afterend' is used by the toolbar.
       if (position !== 'afterend' || !el.parent) return null;
+      node.remove();
       const at = el.parent.children.indexOf(el);
       el.parent.children.splice(at + 1, 0, node);
       node.parent = el.parent;
@@ -139,6 +159,47 @@ console.log('our icons get a row of their own beneath X\'s action bar');
   const a = fakePost(); const b = fakePost();
   const ta = toolbarFor(a.bar); const tb = toolbarFor(b.bar);
   check('each post gets its own toolbar', ta !== tb && ta.parent === a.column && tb.parent === b.column);
+}
+
+console.log('new and legacy X action rows, hydration and replacement');
+{
+  const find = sandbox.findPostActionBar;
+  const { article, column, bar } = fakePost();
+  const video = fakeEl('div', { role: 'group', 'aria-label': 'Video' });
+  column.children.unshift(video); video.parent = column;
+  eq('media group alone is not an action row', find(article), null);
+  bar.appendChild(fakeEl('div', { 'data-engagement-action': 'reply' }));
+  check('new UI selects engagement row after video', find(article) === bar);
+  const nested = fakePost();
+  nested.bar.appendChild(fakeEl('button', { 'data-testid': 'reply' }));
+  article.appendChild(nested.article);
+  check('nested article cannot steal outer toolbar', find(article) === bar);
+  check('legacy UI uses reply test ID', find(nested.article) === nested.bar);
+
+  const buttonSrc = fs.readFileSync(path.join(ROOT, 'extension/content/button.js'), 'utf8');
+  sandbox.wireShotButton = () => {};
+  sandbox.createPostButton = () => fakeEl('button', {});
+  vm.runInContext(buttonSrc.slice(buttonSrc.indexOf('function injectButton(article)'), buttonSrc.indexOf('function scan()')), sandbox);
+  const late = fakePost();
+  sandbox.injectButton(late.article);
+  eq('unhydrated post has no toolbar yet', late.article.querySelectorAll('[data-xwap-toolbar]').length, 0);
+  late.bar.appendChild(fakeEl('div', { 'data-engagement-action': 'reply' }));
+  sandbox.injectButton(late.article);
+  const toolbar = late.article.querySelector('[data-xwap-toolbar]');
+  eq('late action row gets all four buttons', toolbar.children.length, 4);
+  sandbox.injectButton(late.article);
+  eq('repeat scan does not duplicate buttons', toolbar.children.length, 4);
+  const originalButton = toolbar.children[0];
+  late.bar.remove();
+  const replacement = fakeEl('div', { role: 'group' });
+  replacement.appendChild(fakeEl('button', { 'data-testid': 'reply' }));
+  late.column.appendChild(replacement);
+  sandbox.injectButton(late.article);
+  check('replacement bar gets existing toolbar after it', replacement.nextElementSibling === toolbar);
+  check('button identity and state survive relocation', toolbar.children[0] === originalButton);
+  toolbar.remove();
+  sandbox.injectButton(late.article);
+  eq('removed toolbar is recreated with four buttons', late.article.querySelector('[data-xwap-toolbar]').children.length, 4);
 }
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL TOOLBAR TESTS PASSED');
